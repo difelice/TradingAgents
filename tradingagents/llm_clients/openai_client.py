@@ -1,10 +1,8 @@
 import os
-import re
 from dataclasses import dataclass
-from typing import Any
-from urllib.parse import urlparse
+from typing import Any, Optional
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from .api_key_env import get_api_key_env
@@ -51,23 +49,6 @@ class NormalizedChatOpenAI(ChatOpenAI):
         return super().with_structured_output(schema, method=method, **kwargs)
 
 
-class LocalCompatibleChatOpenAI(NormalizedChatOpenAI):
-    """OpenAI-compatible client for arbitrary local servers (LM Studio, vLLM,
-    llama.cpp via the generic ``openai_compatible`` provider).
-
-    Their tool-calling support varies, and many reject the object-form
-    ``tool_choice`` langchain sends for function-calling structured output. Bind
-    the schema as a tool but don't force tool_choice, so structured output works
-    across local servers regardless of the model ID's capabilities (#1057).
-    """
-
-    def with_structured_output(self, schema, *, method=None, **kwargs):
-        resolved = method or get_capabilities(self.model_name).preferred_structured_method
-        if resolved == "function_calling":
-            kwargs.setdefault("tool_choice", None)
-        return super().with_structured_output(schema, method=method, **kwargs)
-
-
 def _input_to_messages(input_: Any) -> list:
     """Normalise a langchain LLM input to a list of message objects.
 
@@ -83,6 +64,39 @@ def _input_to_messages(input_: Any) -> list:
     if hasattr(input_, "to_messages"):
         return input_.to_messages()
     return []
+
+
+class CodexSubscriptionChatOpenAI(NormalizedChatOpenAI):
+    """OpenAI Responses client adjusted for ChatGPT/Codex subscription backend.
+
+    The Codex backend requires a top-level ``instructions`` field. LangChain's
+    generic Responses adapter serializes system messages as ``role=system`` input
+    items, which the Codex backend rejects with ``Instructions are required``.
+    Move system messages into ``instructions`` and leave only conversational input
+    items in ``input``.
+    """
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        messages = _input_to_messages(input_)
+        instructions = [
+            str(message.content)
+            for message in messages
+            if isinstance(message, SystemMessage) and message.content
+        ]
+        if instructions and not payload.get("instructions"):
+            payload["instructions"] = "\n\n".join(instructions)
+        payload.setdefault("instructions", "You are a helpful assistant.")
+        payload["stream"] = True
+        payload["store"] = False
+        response_input = payload.get("input")
+        if isinstance(response_input, list):
+            payload["input"] = [
+                item
+                for item in response_input
+                if not (isinstance(item, dict) and item.get("role") == "system")
+            ]
+        return payload
 
 
 class DeepSeekChatOpenAI(NormalizedChatOpenAI):
@@ -103,7 +117,7 @@ class DeepSeekChatOpenAI(NormalizedChatOpenAI):
     def _get_request_payload(self, input_, *, stop=None, **kwargs):
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
         outgoing = payload.get("messages", [])
-        for message_dict, message in zip(outgoing, _input_to_messages(input_), strict=False):
+        for message_dict, message in zip(outgoing, _input_to_messages(input_)):
             if not isinstance(message, AIMessage):
                 continue
             reasoning = message.additional_kwargs.get("reasoning_content")
@@ -121,7 +135,7 @@ class DeepSeekChatOpenAI(NormalizedChatOpenAI):
             )
         )
         for generation, choice in zip(
-            chat_result.generations, response_dict.get("choices", []), strict=False
+            chat_result.generations, response_dict.get("choices", [])
         ):
             reasoning = choice.get("message", {}).get("reasoning_content")
             if reasoning is not None:
@@ -168,18 +182,6 @@ _PASSTHROUGH_KWARGS = (
     "api_key", "callbacks", "http_client", "http_async_client",
 )
 
-# OpenAI's ``reasoning_effort`` is only accepted by reasoning models — the GPT-5
-# family and the o-series. Non-reasoning models (gpt-4.1, gpt-4o, ...) 400 with
-# "Unsupported parameter: 'reasoning.effort' is not supported with this model".
-# Drop the kwarg for those rather than crash the run.
-_OPENAI_REASONING_MODEL = re.compile(r"^(gpt-5|o[1-9])")
-
-
-def _supports_reasoning_effort(model: str) -> bool:
-    """Whether the (native OpenAI) model accepts ``reasoning_effort``."""
-    return bool(_OPENAI_REASONING_MODEL.match(model.lower().strip()))
-
-
 @dataclass(frozen=True)
 class ProviderSpec:
     """Declarative config for one OpenAI-compatible provider.
@@ -198,8 +200,8 @@ class ProviderSpec:
     """
 
     chat_class: type = NormalizedChatOpenAI   # provider quirks live in the subclass
-    base_url: str | None = None            # default endpoint (None -> SDK default)
-    base_url_env: str | None = None        # env var that overrides base_url (e.g. OLLAMA_BASE_URL)
+    base_url: Optional[str] = None            # default endpoint (None -> SDK default)
+    base_url_env: Optional[str] = None        # env var that overrides base_url (e.g. OLLAMA_BASE_URL)
     key_optional: bool = False                # don't require/prompt; send a placeholder if unset
     placeholder_key: str = "EMPTY"            # sent when no key is available (keyless local servers)
     require_base_url: bool = False            # error if no base_url is resolved (generic endpoint)
@@ -220,38 +222,19 @@ OPENAI_COMPATIBLE_PROVIDERS: dict[str, ProviderSpec] = {
     "minimax":    ProviderSpec(base_url="https://api.minimax.io/v1", chat_class=MinimaxChatOpenAI),
     "minimax-cn": ProviderSpec(base_url="https://api.minimaxi.com/v1", chat_class=MinimaxChatOpenAI),
     "openrouter": ProviderSpec(base_url="https://openrouter.ai/api/v1"),
-    "mistral":    ProviderSpec(base_url="https://api.mistral.ai/v1"),
-    "kimi":       ProviderSpec(base_url="https://api.moonshot.ai/v1"),
-    "groq":       ProviderSpec(base_url="https://api.groq.com/openai/v1"),
-    "nvidia":     ProviderSpec(base_url="https://integrate.api.nvidia.com/v1"),
     "ollama":     ProviderSpec(base_url="http://localhost:11434/v1", base_url_env="OLLAMA_BASE_URL",
                                key_optional=True, placeholder_key="ollama"),
+    "codex_subscription": ProviderSpec(base_url="https://chatgpt.com/backend-api/codex",
+                                        chat_class=CodexSubscriptionChatOpenAI,
+                                        key_optional=True, use_responses_api=True),
     # Generic endpoint: user supplies base_url; key optional (keyless local).
-    "openai_compatible": ProviderSpec(
-        require_base_url=True, key_optional=True, chat_class=LocalCompatibleChatOpenAI
-    ),
+    "openai_compatible": ProviderSpec(require_base_url=True, key_optional=True),
 }
 
 
 def is_openai_compatible(provider: str) -> bool:
     """Whether ``provider`` is served by the OpenAI-compatible registry."""
     return provider.lower() in OPENAI_COMPATIBLE_PROVIDERS
-
-
-def _is_native_openai_base_url(base_url: str | None) -> bool:
-    """True when ``base_url`` is unset or points at api.openai.com.
-
-    The Responses API (/v1/responses) only exists on native OpenAI. A custom
-    base_url on the ``openai`` provider (a proxy, gateway, or local server)
-    speaks only Chat Completions, so the Responses API must stay off there even
-    though the provider spec enables it (#1024).
-    """
-    if not base_url:
-        return True
-    if "://" not in base_url:
-        base_url = "https://" + base_url
-    host = urlparse(base_url).hostname or ""
-    return host == "api.openai.com" or host.endswith(".openai.com")
 
 
 class OpenAIClient(BaseLLMClient):
@@ -266,7 +249,7 @@ class OpenAIClient(BaseLLMClient):
     def __init__(
         self,
         model: str,
-        base_url: str | None = None,
+        base_url: Optional[str] = None,
         provider: str = "openai",
         **kwargs,
     ):
@@ -276,7 +259,7 @@ class OpenAIClient(BaseLLMClient):
     def get_llm(self) -> Any:
         """Return a configured ChatOpenAI instance, driven by the provider registry."""
         self.warn_if_unknown_model()
-        llm_kwargs = {"model": self.model}
+        llm_kwargs: dict[str, Any] = {"model": self.model}
         spec = OPENAI_COMPATIBLE_PROVIDERS.get(self.provider)
         chat_cls = NormalizedChatOpenAI
 
@@ -299,35 +282,40 @@ class OpenAIClient(BaseLLMClient):
                 llm_kwargs["base_url"] = base_url
 
             # API key: required unless key_optional; keyless local servers get a
-            # placeholder. The env-var name is the single source in api_key_env.
-            api_key_env = get_api_key_env(self.provider)
-            api_key = os.environ.get(api_key_env) if api_key_env else None
-            if api_key:
-                llm_kwargs["api_key"] = api_key
-            elif spec.key_optional:
-                llm_kwargs["api_key"] = spec.placeholder_key
-            elif api_key_env:
-                raise ValueError(
-                    f"API key for provider '{self.provider}' is not set. "
-                    f"Please set the {api_key_env} environment variable "
-                    f"(e.g. add {api_key_env}=your_key to your .env file)."
-                )
+            # placeholder. Codex subscription is the exception: it uses a
+            # ChatGPT/Codex OAuth access token loaded from Hermes-style auth
+            # state, not a normal OpenAI API key.
+            if self.provider == "codex_subscription":
+                from .codex_subscription import resolve_codex_credentials
 
-            # The Responses API only exists on native OpenAI; if the user points
-            # the openai provider at a custom base_url (proxy/gateway/local), it
-            # only speaks Chat Completions, so keep Responses off there (#1024).
-            if spec.use_responses_api and _is_native_openai_base_url(base_url):
+                credentials = resolve_codex_credentials()
+                llm_kwargs["api_key"] = credentials.api_key
+                llm_kwargs["base_url"] = self.base_url or credentials.base_url
+                llm_kwargs["streaming"] = True
+            else:
+                # The env-var name is the single source in api_key_env.
+                api_key_env = get_api_key_env(self.provider)
+                api_key = os.environ.get(api_key_env) if api_key_env else None
+                if api_key:
+                    llm_kwargs["api_key"] = api_key
+                elif spec.key_optional:
+                    llm_kwargs["api_key"] = spec.placeholder_key
+                elif api_key_env:
+                    raise ValueError(
+                        f"API key for provider '{self.provider}' is not set. "
+                        f"Please set the {api_key_env} environment variable "
+                        f"(e.g. add {api_key_env}=your_key to your .env file)."
+                    )
+
+            if spec.use_responses_api:
                 llm_kwargs["use_responses_api"] = True
         elif self.base_url:
             llm_kwargs["base_url"] = self.base_url
 
         # Forward user-provided kwargs
         for key in _PASSTHROUGH_KWARGS:
-            if key not in self.kwargs:
-                continue
-            if key == "reasoning_effort" and not _supports_reasoning_effort(self.model):
-                continue
-            llm_kwargs[key] = self.kwargs[key]
+            if key in self.kwargs:
+                llm_kwargs[key] = self.kwargs[key]
 
         # The subclass (provider quirks) comes from the registry spec.
         return chat_cls(**llm_kwargs)

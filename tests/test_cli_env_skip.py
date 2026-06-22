@@ -7,6 +7,7 @@ provider/model/language must skip its interactive prompt and use the value.
 
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -81,48 +82,23 @@ class TestCliSkipsPromptsFromEnv(unittest.TestCase):
         self.assertEqual(sel["deep_thinker"], "kimi-k2.5")
         self.assertEqual(sel["output_language"], "Japanese")
 
-
-@pytest.mark.unit
-class TestResearchDepthSkippedFromEnv(unittest.TestCase):
-    def test_both_round_envs_skip_depth_prompt(self):
+    def test_force_llm_picker_overrides_provider_env_skip(self):
         import cli.main as m
 
         env = {
-            "TRADINGAGENTS_MAX_DEBATE_ROUNDS": "2",
-            "TRADINGAGENTS_MAX_RISK_ROUNDS": "4",
+            "TRADINGAGENTS_LLM_PROVIDER": "codex_subscription",
+            "TRADINGAGENTS_FORCE_LLM_PICKER": "true",
+            "TRADINGAGENTS_DEEP_THINK_LLM": "deep-model-from-env",
+            "TRADINGAGENTS_QUICK_THINK_LLM": "quick-model-from-env",
+            "TRADINGAGENTS_OUTPUT_LANGUAGE": "English",
         }
         fake_cfg = dict(m.DEFAULT_CONFIG)
-        fake_cfg.update({"max_debate_rounds": 2, "max_risk_discuss_rounds": 4})
-
-        with mock.patch.dict(os.environ, env, clear=False), \
-             mock.patch.object(m, "DEFAULT_CONFIG", fake_cfg), \
-             mock.patch.object(m, "fetch_announcements", return_value=None), \
-             mock.patch.object(m, "display_announcements"), \
-             mock.patch.object(m, "get_ticker", return_value="AAPL"), \
-             mock.patch.object(m, "get_analysis_date", return_value="2026-05-29"), \
-             mock.patch.object(m, "select_analysts", return_value=[]), \
-             mock.patch.object(m, "select_research_depth") as prompt_depth, \
-             mock.patch.object(m, "ensure_api_key"), \
-             mock.patch.object(m, "select_llm_provider", return_value=("openai", None)), \
-             mock.patch.object(m, "ask_output_language", return_value="English"), \
-             mock.patch.object(m, "select_shallow_thinking_agent", return_value="gpt-5.4-mini"), \
-             mock.patch.object(m, "select_deep_thinking_agent", return_value="gpt-5.5"), \
-             mock.patch.object(m, "ask_openai_reasoning_effort", return_value=None):
-            sel = m.get_user_selections()
-
-        # The research-depth prompt is skipped; the value comes from the env config.
-        prompt_depth.assert_not_called()
-        self.assertEqual(sel["research_depth"], 2)
-
-
-@pytest.mark.unit
-class TestReasoningEffortSkippedFromEnv(unittest.TestCase):
-    def test_effort_env_skips_step8_prompt(self):
-        import cli.main as m
-
-        env = {"TRADINGAGENTS_OPENAI_REASONING_EFFORT": "high"}
-        fake_cfg = dict(m.DEFAULT_CONFIG)
-        fake_cfg.update({"openai_reasoning_effort": "high"})
+        fake_cfg.update({
+            "llm_provider": "codex_subscription",
+            "backend_url": None,
+            "quick_think_llm": "quick-model-from-env",
+            "deep_think_llm": "deep-model-from-env",
+        })
 
         with mock.patch.dict(os.environ, env, clear=False), \
              mock.patch.object(m, "DEFAULT_CONFIG", fake_cfg), \
@@ -132,17 +108,62 @@ class TestReasoningEffortSkippedFromEnv(unittest.TestCase):
              mock.patch.object(m, "get_analysis_date", return_value="2026-05-29"), \
              mock.patch.object(m, "select_analysts", return_value=[]), \
              mock.patch.object(m, "select_research_depth", return_value=1), \
-             mock.patch.object(m, "ensure_api_key"), \
-             mock.patch.object(m, "select_llm_provider", return_value=("openai", None)), \
-             mock.patch.object(m, "ask_output_language", return_value="English"), \
-             mock.patch.object(m, "select_shallow_thinking_agent", return_value="gpt-5.4-mini"), \
-             mock.patch.object(m, "select_deep_thinking_agent", return_value="gpt-5.5"), \
-             mock.patch.object(m, "ask_openai_reasoning_effort") as prompt_effort:
+             mock.patch.object(m, "select_llm_provider", return_value=("ollama", "http://ollama:11434/v1")) as prompt_provider, \
+             mock.patch.object(m, "confirm_ollama_endpoint"), \
+             mock.patch.object(m, "ensure_api_key") as ensure_key, \
+             mock.patch.object(m, "select_shallow_thinking_agent") as prompt_quick, \
+             mock.patch.object(m, "select_deep_thinking_agent") as prompt_deep:
             sel = m.get_user_selections()
 
-        # The reasoning-effort prompt is skipped; the value comes from env config.
-        prompt_effort.assert_not_called()
-        self.assertEqual(sel["openai_reasoning_effort"], "high")
+        prompt_provider.assert_called_once()
+        prompt_quick.assert_not_called()
+        prompt_deep.assert_not_called()
+        ensure_key.assert_called_once_with("ollama")
+        self.assertEqual(sel["llm_provider"], "ollama")
+        self.assertEqual(sel["backend_url"], "http://ollama:11434/v1")
+        self.assertEqual(sel["shallow_thinker"], "quick-model-from-env")
+        self.assertEqual(sel["deep_thinker"], "deep-model-from-env")
+
+    def test_report_save_and_display_can_be_automated_from_env(self):
+        import cli.main as m
+
+        env = {
+            "TRADINGAGENTS_AUTO_SAVE_REPORT": "true",
+            "TRADINGAGENTS_REPORT_SAVE_PATH": "/tmp/tradingagents-report",
+            "TRADINGAGENTS_AUTO_DISPLAY_REPORT": "true",
+        }
+        final_state = {"market_report": "Market report"}
+        selections = {"ticker": "AAPL"}
+
+        with mock.patch.dict(os.environ, env, clear=False), \
+             mock.patch.object(m.typer, "prompt") as prompt, \
+             mock.patch.object(m, "save_report_to_disk", return_value=Path("complete_report.md")) as save, \
+             mock.patch.object(m, "display_complete_report") as display:
+            m.handle_post_analysis_report(final_state, selections)
+
+        prompt.assert_not_called()
+        save.assert_called_once_with(final_state, "AAPL", Path("/tmp/tradingagents-report"))
+        display.assert_called_once_with(final_state)
+
+    def test_report_save_and_display_can_be_disabled_from_env(self):
+        import cli.main as m
+
+        env = {
+            "TRADINGAGENTS_AUTO_SAVE_REPORT": "false",
+            "TRADINGAGENTS_AUTO_DISPLAY_REPORT": "false",
+        }
+        final_state = {"market_report": "Market report"}
+        selections = {"ticker": "AAPL"}
+
+        with mock.patch.dict(os.environ, env, clear=False), \
+             mock.patch.object(m.typer, "prompt") as prompt, \
+             mock.patch.object(m, "save_report_to_disk") as save, \
+             mock.patch.object(m, "display_complete_report") as display:
+            m.handle_post_analysis_report(final_state, selections)
+
+        prompt.assert_not_called()
+        save.assert_not_called()
+        display.assert_not_called()
 
 
 if __name__ == "__main__":

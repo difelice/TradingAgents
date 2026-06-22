@@ -6,6 +6,7 @@ import pytest
 
 from tradingagents.llm_clients.openai_client import (
     OPENAI_COMPATIBLE_PROVIDERS,
+    CodexSubscriptionChatOpenAI,
     DeepSeekChatOpenAI,
     MinimaxChatOpenAI,
     NormalizedChatOpenAI,
@@ -17,6 +18,7 @@ from tradingagents.llm_clients.openai_client import (
 def test_registry_membership():
     assert is_openai_compatible("openai")
     assert is_openai_compatible("openai_compatible")  # the generic endpoint
+    assert is_openai_compatible("codex_subscription")
     # native (different API) clients are intentionally NOT in the registry
     assert not is_openai_compatible("anthropic")
     assert not is_openai_compatible("google")
@@ -35,11 +37,8 @@ def test_registry_membership():
     ("minimax", "https://api.minimax.io/v1", MinimaxChatOpenAI, False),
     ("minimax-cn", "https://api.minimaxi.com/v1", MinimaxChatOpenAI, False),
     ("openrouter", "https://openrouter.ai/api/v1", NormalizedChatOpenAI, False),
-    ("mistral", "https://api.mistral.ai/v1", NormalizedChatOpenAI, False),
-    ("kimi", "https://api.moonshot.ai/v1", NormalizedChatOpenAI, False),
-    ("groq", "https://api.groq.com/openai/v1", NormalizedChatOpenAI, False),
-    ("nvidia", "https://integrate.api.nvidia.com/v1", NormalizedChatOpenAI, False),
     ("ollama", "http://localhost:11434/v1", NormalizedChatOpenAI, False),
+    ("codex_subscription", "https://chatgpt.com/backend-api/codex", CodexSubscriptionChatOpenAI, True),
 ])
 def test_registry_spec(provider, base_url, chat_class, responses):
     spec = OPENAI_COMPATIBLE_PROVIDERS[provider]

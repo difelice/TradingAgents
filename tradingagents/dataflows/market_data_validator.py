@@ -10,7 +10,7 @@ claim. Deterministic, no LLM involved.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from typing import Iterable, Optional
 
 import pandas as pd
 from stockstats import wrap
@@ -63,7 +63,7 @@ def build_verified_market_snapshot(
     symbol: str,
     curr_date: str,
     look_back_days: int = 30,
-    indicators: Iterable[str] | None = None,
+    indicators: Optional[Iterable[str]] = None,
 ) -> str:
     """Render a ground-truth snapshot: latest OHLCV row, indicators, recent closes."""
     # `df` keeps the original capitalized OHLCV columns (Open/High/Low/Close/

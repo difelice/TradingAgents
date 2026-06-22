@@ -20,8 +20,7 @@ services:
     env_file:
       - .env
     environment:
-      - TRADINGAGENTS_LLM_PROVIDER=ollama
-      - OLLAMA_BASE_URL=http://ollama:11434/v1
+      - LLM_PROVIDER=ollama
     volumes:
       - tradingagents_data:/home/appuser/.tradingagents
     depends_on:

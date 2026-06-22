@@ -1,5 +1,4 @@
-from .alpha_vantage_common import AlphaVantageNotConfiguredError, _make_api_request
-
+from .alpha_vantage_common import _make_api_request, AlphaVantageNotConfiguredError
 
 def get_indicator(
     symbol: str,
@@ -26,7 +25,6 @@ def get_indicator(
         String containing indicator values and description
     """
     from datetime import datetime
-
     from dateutil.relativedelta import relativedelta
 
     supported_indicators = {
@@ -100,7 +98,21 @@ def get_indicator(
                 "series_type": series_type,
                 "datatype": "csv"
             })
-        elif indicator == "macd" or indicator == "macds" or indicator == "macdh":
+        elif indicator == "macd":
+            data = _make_api_request("MACD", {
+                "symbol": symbol,
+                "interval": interval,
+                "series_type": series_type,
+                "datatype": "csv"
+            })
+        elif indicator == "macds":
+            data = _make_api_request("MACD", {
+                "symbol": symbol,
+                "interval": interval,
+                "series_type": series_type,
+                "datatype": "csv"
+            })
+        elif indicator == "macdh":
             data = _make_api_request("MACD", {
                 "symbol": symbol,
                 "interval": interval,

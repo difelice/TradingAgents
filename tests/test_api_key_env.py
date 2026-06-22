@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from tradingagents.llm_clients.api_key_env import PROVIDER_API_KEY_ENV, get_api_key_env
+
 
 # ---- Mapping coverage -----------------------------------------------------
 
@@ -22,7 +24,7 @@ def test_every_select_llm_provider_choice_has_an_entry():
         "qwen", "qwen-cn",
         "glm", "glm-cn",
         "minimax", "minimax-cn",
-        "openrouter", "azure", "ollama",
+        "openrouter", "azure", "ollama", "codex_subscription",
     }
     assert expected.issubset(PROVIDER_API_KEY_ENV.keys())
 
@@ -49,8 +51,9 @@ def test_known_providers_resolve(provider, env_var):
     assert get_api_key_env(provider) == env_var
 
 
-def test_ollama_has_no_key():
+def test_ollama_and_codex_subscription_have_no_standard_key():
     assert get_api_key_env("ollama") is None
+    assert get_api_key_env("codex_subscription") is None
 
 
 def test_unknown_provider_returns_none():
@@ -69,7 +72,6 @@ def test_case_insensitive_lookup():
 def cli_utils(monkeypatch):
     """Import cli.utils with a fresh environment so module-level state is consistent."""
     import importlib
-
     import cli.utils as cli_utils_module
     return importlib.reload(cli_utils_module)
 
