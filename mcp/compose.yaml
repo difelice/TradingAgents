@@ -1,0 +1,35 @@
+# Example deployment (the live copy is the Dockhand stack on racknerd).
+#   Codex login:     docker exec -it tradingagents-mcp codex-login
+#   Login status:    docker exec tradingagents-mcp codex-login --status
+#   Interactive CLI: docker compose --profile cli run --rm tradingagents
+x-ta-build: &ta-build
+  context: ..
+  dockerfile: mcp/Dockerfile
+
+x-ta-env: &ta-env
+  TRADINGAGENTS_LLM_PROVIDER: ${TRADINGAGENTS_LLM_PROVIDER:-codex_subscription}
+  TRADINGAGENTS_DEEP_THINK_LLM: ${TRADINGAGENTS_DEEP_THINK_LLM:-gpt-6.2-astra}
+  TRADINGAGENTS_QUICK_THINK_LLM: ${TRADINGAGENTS_QUICK_THINK_LLM:-gpt-6.2-sol}
+  MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN (openssl rand -hex 32)}
+
+services:
+  tradingagents-mcp:
+    build: *ta-build
+    image: tradingagents-mcp:latest
+    container_name: tradingagents-mcp
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"   # put an HTTPS reverse proxy in front
+    environment: *ta-env
+    volumes:
+      - ${TRADINGAGENTS_DATA:-./data}:/home/appuser/.tradingagents
+
+  tradingagents:
+    image: tradingagents-mcp:latest
+    profiles: ["cli"]
+    entrypoint: ["tradingagents"]
+    environment: *ta-env
+    volumes:
+      - ${TRADINGAGENTS_DATA:-./data}:/home/appuser/.tradingagents
+    tty: true
+    stdin_open: true

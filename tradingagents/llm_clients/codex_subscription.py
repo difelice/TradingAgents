@@ -36,11 +36,17 @@ class CodexCredentials:
 
 
 def default_auth_file() -> Path:
-    """Return the Hermes auth store used as the default Codex token source."""
+    """Return the Codex token file: $TRADINGAGENTS_CODEX_AUTH_FILE, else the
+    file written by ``codex-login`` (~/.tradingagents/codex_auth.json) when it
+    exists, else a Hermes auth store ($HERMES_HOME or ~/.hermes)."""
 
     configured = os.getenv("TRADINGAGENTS_CODEX_AUTH_FILE", "").strip()
     if configured:
         return Path(configured).expanduser()
+
+    own = Path.home() / ".tradingagents" / "codex_auth.json"
+    if own.exists():
+        return own
 
     hermes_home = os.getenv("HERMES_HOME", "").strip()
     if hermes_home:
@@ -138,7 +144,7 @@ def refresh_codex_tokens(refresh_token: str, *, timeout_seconds: float = 20.0) -
     if not refresh_token:
         raise CodexSubscriptionAuthError(
             "Codex access token is expired and no refresh_token is available. "
-            "Re-authenticate Hermes with `hermes auth add openai-codex`."
+            "Sign in again with `codex-login` (or `hermes auth add openai-codex`)."
         )
 
     response = requests.post(
@@ -173,7 +179,7 @@ def refresh_codex_tokens(refresh_token: str, *, timeout_seconds: float = 20.0) -
         if code == "refresh_token_reused":
             message = (
                 "Codex refresh token was already consumed by another client. "
-                "Re-authenticate Hermes with `hermes auth add openai-codex`."
+                "Sign in again with `codex-login` (or `hermes auth add openai-codex`)."
             )
         raise CodexSubscriptionAuthError(message)
 

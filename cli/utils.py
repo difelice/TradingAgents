@@ -313,7 +313,7 @@ def _llm_provider_table() -> list[tuple[str, str, str | None]]:
         ("OpenRouter", "openrouter", "https://openrouter.ai/api/v1"),
         ("Azure OpenAI", "azure", None),
         ("Ollama", "ollama", ollama_url),
-        ("Codex subscription (ChatGPT OAuth via Hermes auth)", "codex_subscription", "https://chatgpt.com/backend-api/codex"),
+        ("Codex subscription (ChatGPT OAuth, sign in with codex-login)", "codex_subscription", "https://chatgpt.com/backend-api/codex"),
         ("OpenAI-compatible (vLLM, LM Studio, llama.cpp, custom relay)", "openai_compatible", None),
     ]
 

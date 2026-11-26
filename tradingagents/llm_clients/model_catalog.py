@@ -175,17 +175,18 @@ MODEL_OPTIONS: ProviderModeOptions = {
             ("Custom model ID", "custom"),
         ],
     },
-    # Codex subscription: models are account/plan-dependent, so expose the
-    # Hermes defaults plus Custom model ID.
+    # Codex subscription: models are account/plan-dependent (GPT-5.x is no
+    # longer served to ChatGPT accounts). List yours with
+    # GET chatgpt.com/backend-api/codex/models?client_version=99.0.0.
     "codex_subscription": {
         "quick": [
-            ("GPT-5.4 Mini - subscription-backed Codex", "gpt-5.4-mini"),
-            ("GPT-5.5 - subscription-backed Codex", "gpt-5.5"),
+            ("GPT-6.2 Sol - fast, subscription-backed Codex", "gpt-6.2-sol"),
+            ("GPT-6 Luna - fastest, for easier tasks", "gpt-6-luna"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("GPT-5.5 - subscription-backed Codex", "gpt-5.5"),
-            ("GPT-5.4 - subscription-backed Codex", "gpt-5.4"),
+            ("GPT-6.2 Astra - most capable, subscription-backed Codex", "gpt-6.2-astra"),
+            ("GPT-6.2 Sol - fast, subscription-backed Codex", "gpt-6.2-sol"),
             ("Custom model ID", "custom"),
         ],
     },
